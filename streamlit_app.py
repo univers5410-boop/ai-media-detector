@@ -1,4 +1,3 @@
-import os
 import tempfile
 import torch
 import cv2
@@ -19,18 +18,38 @@ def load_model():
         filename="my_ai_detector.pth",
         token=st.secrets["HF_TOKEN"]
     )
-    model = timm.create_model("convnext_tiny", pretrained=False, num_classes=1)
+    model = timm.create_model("convnext_small.fb_in22k_ft_in1k_384", pretrained=False, num_classes=1)
     model.load_state_dict(torch.load(weights_path, map_location="cpu"))
     model.eval()
     return model
 
 model = load_model()
-transform = transforms.Compose([
-    transforms.Resize(256),
-    transforms.CenterCrop(224),
+
+to_tensor = transforms.Compose([
     transforms.ToTensor(),
     transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
 ])
+
+def predict_real_score(pil_img, use_five_crop=True):
+    w, h = pil_img.size
+    if w >= 384 and h >= 384:
+        crops = [
+            pil_img.crop(((w - 384) // 2, (h - 384) // 2, (w - 384) // 2 + 384, (h - 384) // 2 + 384))
+        ]
+        if use_five_crop:
+            crops.extend([
+                pil_img.crop((0, 0, 384, 384)),
+                pil_img.crop((w - 384, 0, w, 384)),
+                pil_img.crop((0, h - 384, 384, h)),
+                pil_img.crop((w - 384, h - 384, w, h)),
+            ])
+    else:
+        crops = [pil_img.resize((384, 384), Image.BILINEAR)]
+
+    batch = torch.stack([to_tensor(c) for c in crops])
+    with torch.no_grad():
+        probs = torch.sigmoid(model(batch)).squeeze(1)
+    return probs.mean().item()
 
 uploaded = st.file_uploader("Upload Image or Video", type=["jpg", "jpeg", "png", "webp", "mp4", "mov", "avi"])
 
@@ -41,7 +60,7 @@ if uploaded is not None:
             tfile.write(uploaded.read())
             cap = cv2.VideoCapture(tfile.name)
             total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-            step = max(1, total // 15)
+            step = max(1, total // 12)
             scores = []
             for idx in range(0, total, step):
                 cap.set(cv2.CAP_PROP_POS_FRAMES, idx)
@@ -49,18 +68,18 @@ if uploaded is not None:
                 if not ret:
                     break
                 img = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
-                with torch.no_grad():
-                    scores.append(torch.sigmoid(model(transform(img).unsqueeze(0))).item())
+                scores.append(predict_real_score(img, use_five_crop=False))
             cap.release()
             avg_real = sum(scores) / len(scores) if scores else 0.5
         else:
             img = Image.open(uploaded).convert("RGB")
             st.image(img, caption="Uploaded Image", use_container_width=True)
-            with torch.no_grad():
-                avg_real = torch.sigmoid(model(transform(img).unsqueeze(0))).item()
+            avg_real = predict_real_score(img, use_five_crop=True)
 
-        ai_pct = avg_real * 100
-        real_pct = 100.0 - ai_pct
+        # Label mapping from training: {'ai': 0, 'real': 1}
+        real_pct = avg_real * 100.0
+        ai_pct = 100.0 - real_pct
+
         if ai_pct > 50:
             st.error(f"🚨 **AI-GENERATED** (Confidence: {ai_pct:.2f}%)")
         else:
