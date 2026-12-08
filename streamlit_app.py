@@ -3,9 +3,12 @@ import torch
 import cv2
 import timm
 import streamlit as st
-from PIL import Image
+from PIL import Image, ImageFile
 from torchvision import transforms
 from huggingface_hub import hf_hub_download
+
+Image.MAX_IMAGE_PIXELS = None
+ImageFile.LOAD_TRUNCATED_IMAGES = True
 
 st.set_page_config(page_title="AI Media Detector", page_icon="🔍")
 st.title("🔍 AI Media Detector")
