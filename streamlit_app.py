@@ -59,8 +59,7 @@ if uploaded is not None:
                 avg_real = torch.sigmoid(model(transform(img).unsqueeze(0))).item()
 
         ai_pct = avg_real * 100
-        real_pct = avg_real * 100
-
+        real_pct = 100.0 - ai_pct
         if ai_pct > 50:
             st.error(f"🚨 **AI-GENERATED** (Confidence: {ai_pct:.2f}%)")
         else:
