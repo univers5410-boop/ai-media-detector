@@ -58,7 +58,7 @@ if uploaded is not None:
             with torch.no_grad():
                 avg_real = torch.sigmoid(model(transform(img).unsqueeze(0))).item()
 
-        ai_pct = (1.0 - avg_real) * 100
+        ai_pct = avg_real * 100
         real_pct = avg_real * 100
 
         if ai_pct > 50:
